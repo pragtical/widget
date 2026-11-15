@@ -4,6 +4,7 @@
 -- @license MIT
 --
 
+local core = require "core"
 local style = require "core.style"
 local Widget = require "widget"
 local Button = require "widget.button"
@@ -19,6 +20,7 @@ local FoldingBookPane = {}
 ---@class widget.foldingbook : widget
 ---@overload fun(parent:widget?):widget.foldingbook
 ---@field public panes widget.foldingbook.pane[]
+---@field public padding {left:number, right:number} Content insets in logical pixels
 local FoldingBook = Widget:extend()
 
 ---FoldingBook constructor
@@ -27,6 +29,7 @@ function FoldingBook:new(parent)
   FoldingBook.super.new(self, parent)
   self.type_name = "widget.foldingbook"
   self.panes = {}
+  self.padding = { left = style.padding.x / SCALE, right = style.padding.x / SCALE }
   self.scrollable = true
 end
 
@@ -147,12 +150,15 @@ end
 function FoldingBook:update()
   if not FoldingBook.super.update(self) then return false end
 
+  local left, right = self.padding.left * SCALE, self.padding.right * SCALE
+  local content_width = math.max(0, self.size.x - left - right)
+
   ---@type widget.foldingbook.pane
   local prev_pane = nil
 
   for _, pane in ipairs(self.panes) do
-    local tx, ty = 0, 10
-    local cx, cy = 0, 0
+    local tx, ty = left, 10
+    local cx, cy = left, 0
     local cw, ch = 0, 0
 
     if prev_pane then
@@ -166,7 +172,7 @@ function FoldingBook:update()
     pane.tab:set_position(tx, ty)
 
     cy = pane.tab:get_bottom() + 4
-    cw = self:get_width()
+    cw = content_width
     if #pane.container.childs > 0 then
       ch = pane.container:get_real_height() + 10
     end
@@ -175,12 +181,14 @@ function FoldingBook:update()
     if tab_width ~= cw then
       pane.tab:set_size(cw)
     end
+    if pane.container:get_width() ~= cw then
+      pane.container:set_size(cw)
+    end
+    pane.container:set_position(cx, cy)
 
     pane.container.border.color = style.divider
 
     if pane.expanded and not pane.container.animating then
-      pane.container:set_position(cx, cy)
-      pane.container:set_size(cw)
       if not pane.container.visible then
         pane.container:show_animated(true, false, {
           -- since some widgets can alter width and height while animating we
@@ -200,7 +208,7 @@ function FoldingBook:update()
       end
     elseif not pane.container.first_hide then
       pane.tab:set_icon("+")
-      pane.container:set_size(cw, ch)
+      pane.container:set_size(nil, ch)
       pane.container:hide()
       pane.container.first_hide = true
     elseif pane.container.visible and not pane.container.animating then
@@ -219,18 +227,18 @@ function FoldingBook:update()
   return true
 end
 
----Here we draw the bottom line on each tab.
-function FoldingBook:draw()
-  if not FoldingBook.super.draw(self) then return false end
-
+---Draw section separators inside the viewport before painting the scrollbars.
+function FoldingBook:draw_scrollbar()
+  core.push_clip_rect(self.position.x, self.position.y, self.size.x, self.size.y)
   for _, pane in ipairs(self.panes) do
     local x = pane.tab.position.x
     local y = pane.tab.position.y + pane.tab:get_height()
-    local w = self:get_width()
+    local w = pane.tab:get_width()
     renderer.draw_rect(x, y, w, 2, style.selection)
   end
 
-  return true
+  core.pop_clip_rect()
+  FoldingBook.super.draw_scrollbar(self)
 end
 
 
