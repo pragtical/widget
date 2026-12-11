@@ -5,6 +5,8 @@
 --
 
 local core = require "core"
+local command = require "core.command"
+local keymap = require "core.keymap"
 local style = require "core.style"
 local Widget = require "widget"
 local Button = require "widget.button"
@@ -41,6 +43,9 @@ function NumberBox:new(parent, value, min, max, step)
   self.decrease_button:set_icon("[")
   self.increase_button = Button(self)
   self.increase_button:set_icon("]")
+
+  self.decrease_button.focusable = false
+  self.increase_button.focusable = false
 
   self:set_value(value)
 
@@ -217,5 +222,19 @@ function NumberBox:update_size_position()
   )
 end
 
+
+command.add(function()
+  local widget = Widget.get_focused()
+  local numberbox = widget and widget.parent
+  return numberbox and numberbox:extends(NumberBox), numberbox
+end, {
+  ["widget:number-increase"] = function(box) box:increase() end,
+  ["widget:number-decrease"] = function(box) box:decrease() end
+})
+
+keymap.add {
+  ["up"] = "widget:number-increase",
+  ["down"] = "widget:number-decrease"
+}
 
 return NumberBox

@@ -4,6 +4,8 @@
 -- @license MIT
 --
 
+local command = require "core.command"
+local keymap = require "core.keymap"
 local style = require "core.style"
 local Widget = require "widget"
 
@@ -27,6 +29,7 @@ function Button:new(parent, label)
   Button.super.new(self, parent)
 
   self.type_name = "widget.button"
+  self.focusable = true
 
   self.icon = {
     code = nil, color = nil, hover_color = nil
@@ -158,5 +161,21 @@ function Button:draw()
   return true
 end
 
+
+command.add(function()
+  local widget = Widget.get_focused()
+  return widget and widget:extends(Button), widget
+end, {
+  ["widget:button-press"] = function(button)
+    button:on_click("left", button.position.x + button.size.x / 2,
+      button.position.y + button.size.y / 2)
+  end
+})
+
+keymap.add {
+  ["return"] = "widget:button-press",
+  ["keypad enter"] = "widget:button-press",
+  ["space"] = "widget:button-press"
+}
 
 return Button

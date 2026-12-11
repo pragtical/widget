@@ -4,6 +4,8 @@
 -- @license MIT
 --
 
+local command = require "core.command"
+local keymap = require "core.keymap"
 local style = require "core.style"
 local Widget = require "widget"
 local Label = require "widget.label"
@@ -30,6 +32,7 @@ function Toggle:new(parent, label, enable)
   Toggle.super.new(self, parent)
 
   self.type_name = "widget.toggle"
+  self.focusable = true
 
   self.enabled = enable or false
   self.label = label or ""
@@ -136,5 +139,16 @@ function Toggle:draw()
   return true
 end
 
+
+command.add(function()
+  local widget = Widget.get_focused()
+  return widget and widget:extends(Toggle), widget
+end, {
+  ["widget:toggle-switch"] = function(self) self:toggle() end
+})
+
+keymap.add {
+  ["space"] = "widget:toggle-switch"
+}
 
 return Toggle

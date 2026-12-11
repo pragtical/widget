@@ -8,6 +8,8 @@ local View = require "core.view"
 local core = require "core"
 local common = require "core.common"
 local style = require "core.style"
+local command = require "core.command"
+local keymap = require "core.keymap"
 local Widget = require "widget"
 
 ---@class widget.treelist.item
@@ -44,6 +46,7 @@ function TreeList:new(parent)
   TreeList.super.new(self, parent)
 
   self.type_name = "widget.treelist"
+  self.focusable = true
 
   self.scrollable = true
   self.init_size = true
@@ -733,5 +736,52 @@ function TreeList:toggle_expand(toggle, item)
   end
 end
 
+
+---Move among expanded, unfiltered tree rows and reveal the result.
+---@param amount integer Relative row count
+function TreeList:move_selection(amount)
+  local rows, selected = {}, 0
+  for item, x, y, w, h in self:each_item() do
+    rows[#rows + 1] = { item, y, h }
+    if item == self.selected_item then selected = #rows end
+  end
+  if #rows == 0 then return end
+  if selected == 0 and amount < 0 then selected = #rows + 1 end
+  local row = rows[common.clamp(selected + amount, 1, #rows)]
+  self:set_selection(row[1])
+  local top, bottom = row[2] - self.position.y, row[2] + row[3] - self.position.y
+  self.scroll.to.y = common.clamp(self.scroll.y + math.min(0, top) + math.max(0, bottom - self.size.y),
+    0, math.max(0, self:get_scrollable_size() - self.size.y))
+  self.scroll.y = self.scroll.to.y
+  core.redraw = true
+end
+
+command.add(function()
+  local tree = Widget.get_focused()
+  return tree and tree:extends(TreeList), tree
+end, {
+  ["widget:tree-next"] = function(tree) tree:move_selection(1) end,
+  ["widget:tree-previous"] = function(tree) tree:move_selection(-1) end,
+  ["widget:tree-first"] = function(tree) tree:move_selection(-math.huge) end,
+  ["widget:tree-last"] = function(tree) tree:move_selection(math.huge) end,
+  ["widget:tree-page-up"] = function(tree) tree:move_selection(-math.max(1, math.floor(tree.size.y / tree:get_item_height()))) end,
+  ["widget:tree-page-down"] = function(tree) tree:move_selection(math.max(1, math.floor(tree.size.y / tree:get_item_height()))) end,
+  ["widget:tree-expand"] = function(tree) tree:toggle_expand(true) end,
+  ["widget:tree-collapse"] = function(tree) tree:toggle_expand(false) end,
+  ["widget:tree-select"] = function(tree)
+    if tree.selected_item then
+      local item, x, y, w, h = tree:get_item(tree.selected_item, 0)
+      if item then tree:on_item_click(item, "left", x + w / 2, y + h / 2, 1) end
+    end
+  end
+})
+
+keymap.add {
+  ["down"] = "widget:tree-next", ["up"] = "widget:tree-previous",
+  ["home"] = "widget:tree-first", ["end"] = "widget:tree-last",
+  ["pageup"] = "widget:tree-page-up", ["pagedown"] = "widget:tree-page-down",
+  ["right"] = "widget:tree-expand", ["left"] = "widget:tree-collapse",
+  ["return"] = "widget:tree-select", ["keypad enter"] = "widget:tree-select"
+}
 
 return TreeList

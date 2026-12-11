@@ -250,6 +250,7 @@ function TextBox:new(parent, text, placeholder, options)
   self.size.y = self:get_font():get_height() + (style.padding.y * 2)
   self.placeholder = placeholder or ""
   -- this widget is for text input
+  self.focusable = true
   self.input_text = true
   self.cursor = "ibeam"
   self.active = false
@@ -463,7 +464,8 @@ function TextBox:update()
     self:deactivate()
   end
 
-  self.border.color = self.hover_border or style.text
+  self.border.color = self.has_focus and self:is_focus_visible()
+    and self.hover_border or style.text
   self:set_size(nil)
   local over_clear = self.mouse_is_hovering and not self.textview.mouse_selecting
     and clear_button_contains(self, self.mouse.x, self.mouse.y)

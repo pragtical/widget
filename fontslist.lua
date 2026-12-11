@@ -42,36 +42,28 @@ function FontsList:new(parent)
 
   local this = self
 
-  function self.list:on_mouse_pressed(button, x, y, clicks)
-    if not ListBox.on_mouse_pressed(self, button, x, y, clicks) then
-      return false
+  function self.list:on_row_activate(selected)
+    if this.dialog then return end
+    this.dialog = true
+    local fontdata = this.list:get_row_data(selected)
+    ---@type widget.fontdialog
+    local font = FontDialog(fontdata, this:get_options())
+    font:set_floating(true, { owner = this })
+    function font:on_save(fontdata, options)
+      this:set_options(options)
+      this:edit_font(selected, fontdata)
     end
-
-    if clicks == 2 and not this.dialog then
-      this.dialog = true
-      local selected = this.list:get_selected()
-      local fontdata = this.list:get_row_data(selected)
-      ---@type widget.fontdialog
-      local font = FontDialog(fontdata, this:get_options())
-      font:set_floating(true, { owner = this })
-      function font:on_save(fontdata, options)
-        this:set_options(options)
-        this:edit_font(selected, fontdata)
-      end
-      function font:on_close()
-        FontDialog.on_close(self)
-        self:destroy()
-      end
-      ---Release the dialog guard on ordinary close or owner-driven hide.
-      ---@param visible boolean
-      function font:on_floating_visibility_changed(visible)
-        FontDialog.on_floating_visibility_changed(self, visible)
-        if not visible then this.dialog = false end
-      end
-      font:show()
+    function font:on_close()
+      FontDialog.on_close(self)
+      self:destroy()
     end
-
-    return true
+    ---Release the dialog guard on ordinary close or owner-driven hide.
+    ---@param visible boolean
+    function font:on_floating_visibility_changed(visible)
+      FontDialog.on_floating_visibility_changed(self, visible)
+      if not visible then this.dialog = false end
+    end
+    font:show()
   end
 
   self.add = Button(self, "Add")

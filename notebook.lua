@@ -5,6 +5,8 @@
 --
 
 local style = require "core.style"
+local command = require "core.command"
+local keymap = require "core.keymap"
 local Widget = require "widget"
 local Button = require "widget.button"
 
@@ -186,5 +188,46 @@ function NoteBook:draw()
   return true
 end
 
+
+---Only the active tab and its contents participate in Tab traversal.
+---@return widget[] children
+function NoteBook:get_focus_children()
+  local pane = self.active_pane
+  return pane and { pane.tab, pane.container } or {}
+end
+
+command.add(function()
+  local tab = Widget.get_focused()
+  local book = tab and tab.parent
+  return book and book:extends(NoteBook) and book.active_pane.tab == tab, book
+end, {
+  ["widget:notebook-next"] = function(book)
+    for idx, pane in ipairs(book.panes) do
+      if pane == book.active_pane then
+        local next_pane = book.panes[idx % #book.panes + 1]
+        next_pane.tab:on_click("left")
+        next_pane.tab:set_focus()
+        book:update()
+        break
+      end
+    end
+  end,
+  ["widget:notebook-prev"] = function(book)
+    for idx, pane in ipairs(book.panes) do
+      if pane == book.active_pane then
+        local prev_pane = book.panes[(idx - 2) % #book.panes + 1]
+        prev_pane.tab:on_click("left")
+        prev_pane.tab:set_focus()
+        book:update()
+        break
+      end
+    end
+  end
+})
+
+keymap.add {
+  ["right"] = "widget:notebook-next",
+  ["left"] = "widget:notebook-prev"
+}
 
 return NoteBook

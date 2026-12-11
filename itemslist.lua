@@ -33,35 +33,27 @@ function ItemsList:new(parent)
 
   local this = self
 
-  function self.list:on_mouse_pressed(button, x, y, clicks)
-    if not ListBox.on_mouse_pressed(self, button, x, y, clicks) then
-      return false
+  function self.list:on_row_activate(selected)
+    if this.dialog then return end
+    this.dialog = true
+    local selvalue = this.list:get_row_text(selected)
+    ---@type widget.inputdialog
+    local input = InputDialog("Edit Item", "Enter the new item value:", selvalue)
+    input:set_floating(true, { owner = this })
+    function input:on_save(value)
+      this:edit_item(selected, value)
     end
-
-    if clicks == 2 and not this.dialog then
-      this.dialog = true
-      local selected = this.list:get_selected()
-      local selvalue = this.list:get_row_text(selected)
-      ---@type widget.inputdialog
-      local input = InputDialog("Edit Item", "Enter the new item value:", selvalue)
-      input:set_floating(true, { owner = this })
-      function input:on_save(value)
-        this:edit_item(selected, value)
-      end
-      function input:on_close()
-        InputDialog.on_close(self)
-        self:destroy()
-      end
-      ---Release the dialog guard on ordinary close or owner-driven hide.
-      ---@param visible boolean
-      function input:on_floating_visibility_changed(visible)
-        InputDialog.on_floating_visibility_changed(self, visible)
-        if not visible then this.dialog = false end
-      end
-      input:show()
+    function input:on_close()
+      InputDialog.on_close(self)
+      self:destroy()
     end
-
-    return true
+    ---Release the dialog guard on ordinary close or owner-driven hide.
+    ---@param visible boolean
+    function input:on_floating_visibility_changed(visible)
+      InputDialog.on_floating_visibility_changed(self, visible)
+      if not visible then this.dialog = false end
+    end
+    input:show()
   end
 
   self.add = Button(self, "Add")

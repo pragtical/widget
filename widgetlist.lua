@@ -185,6 +185,7 @@ end
 ---@field private content_height number
 ---@field private filter_value string|function|nil
 ---@field private layout_dirty boolean
+---@field private focus_anchor? widget.widgetlist.item
 ---@field private previous_width number
 ---@field private previous_height number
 ---@field private previous_gutter number
@@ -330,6 +331,8 @@ end
 
 ---@private
 function WidgetList:relayout()
+  local focused = Widget.get_focused()
+  local focused_row
   local match = self.filter_value
   for index, entry in ipairs(self.items) do
     local matched = true
@@ -340,7 +343,11 @@ function WidgetList:relayout()
     end
     entry.matched = matched
     if not matched then
-      entry.row.visible = false
+      if focused and entry.row:owns_view(focused) then
+        focused_row = entry.row
+      else
+        entry.row.visible = false
+      end
     end
   end
   -- Measure without a gutter first, so shrinking or filtering can remove it.
@@ -352,6 +359,12 @@ function WidgetList:relayout()
   self.previous_height = self.size.y
   self.previous_gutter = gutter
   self.previous_alignment = self.v_scrollbar.alignment
+  if focused_row then
+    -- Retain its place while hide() chooses a surviving neighbour.
+    self.focus_anchor = focused_row
+    focused_row:hide()
+    self.focus_anchor = nil
+  end
 end
 
 ---@private
@@ -411,6 +424,36 @@ function WidgetList:update()
     self:update_visible_items(true)
   end
   return true
+end
+
+---@return widget[] children
+function WidgetList:get_focus_children()
+  if self.layout_dirty then self:relayout() end
+  local children = {}
+  for _, entry in ipairs(self.items) do
+    if entry.matched or entry.row == self.focus_anchor then
+      children[#children + 1] = entry.row
+    end
+  end
+  return children
+end
+
+---@param child widget
+function WidgetList:reveal_child(child)
+  local row = child
+  while row.parent and row.parent ~= self do row = row.parent end
+  for _, entry in ipairs(self.items) do
+    if entry.row == row and entry.matched then
+      self.scroll.to.y = math.max(0,
+        math.min(entry.y, math.max(self.scroll.y, entry.y + entry.height - self.size.y)))
+      self.scroll.to.y = math.min(self.scroll.to.y,
+        math.max(0, self:get_scrollable_size() - self.size.y))
+      self.scroll.y = self.scroll.to.y
+      self:update_position()
+      self:update_visible_items(true)
+      return
+    end
+  end
 end
 
 return WidgetList

@@ -2,6 +2,8 @@ local core = require "core"
 local common = require "core.common"
 local config = require "core.config"
 local style = require "core.style"
+local command = require "core.command"
+local keymap = require "core.keymap"
 local Widget = require "widget"
 local Button = require "widget.button"
 local Label = require "widget.label"
@@ -80,6 +82,7 @@ function FilePicker:new(parent, path)
   local this = self
 
   self.type_name = "widget.filepicker"
+  self.focusable = true
 
   self.filters = {}
   self.border.width = 0
@@ -91,6 +94,7 @@ function FilePicker:new(parent, path)
   self.file:set_border_width(1)
   function self.file:on_click(button)
     if button == "left" then
+      if not this.editable then this:set_focus() end
       this:show_picker()
     end
   end
@@ -104,10 +108,12 @@ function FilePicker:new(parent, path)
   end
 
   self.button = Button(self, "")
+  self.button.focusable = false
   self.button:set_icon("D")
   self.button:set_tooltip("open file browser")
   function self.button:on_click(button)
     if button == "left" then
+      if not this.editable then this:set_focus() end
       this:show_picker()
     end
   end
@@ -156,6 +162,8 @@ end
 ---@param enabled boolean
 function FilePicker:set_editable(enabled)
   self.editable = enabled == true
+  self.focusable = not self.editable
+  self.button.focusable = self.editable
   if self.editable then
     if not self.textbox then
       self.textbox = TextBox(self, self.path)
@@ -486,5 +494,25 @@ function FilePicker:update_size_position()
     self.button:get_height()
   )
 end
+
+---The path and browse button form one stop unless the path is editable.
+---@return widget[] children
+function FilePicker:get_focus_children()
+  return self.editable and { self.textbox, self.button } or {}
+end
+
+command.add(function()
+  local picker = Widget.get_focused()
+  return picker and picker:extends(FilePicker), picker
+end, {
+  ["widget:filepicker-browse"] = function(picker) picker:show_picker() end
+})
+
+keymap.add {
+  ["return"] = "widget:filepicker-browse",
+  ["keypad enter"] = "widget:filepicker-browse",
+  ["space"] = "widget:filepicker-browse"
+}
+
 
 return FilePicker

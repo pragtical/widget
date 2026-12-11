@@ -84,8 +84,12 @@ local ScrollBar = require "widget.scrollbar"
 ---@field public size widget.position
 ---@field public childs table<integer,widget>
 ---@field public child_active widget | nil
+---@field private child_focus_view? core.view Native focus target for the active child
 ---@field public zindex integer
 ---@field public border widget.border
+---@field public focusable boolean Whether this control participates in keyboard navigation
+---@field protected focus_childs widget[] Children in logical focus order
+---@field private focused_widget? widget Last actual focus target in this form
 ---@field public clickable boolean
 ---@field public draggable boolean
 ---@field public scrollable boolean
@@ -139,12 +143,46 @@ local widget_showing_tooltip = false
 ---@type widget.mousecapture?
 local mouse_capture
 
+---Whether the user is navigating controls with the keyboard.
+local keyboard_navigation = false
+
 local function belongs_to(widget, parent)
   while widget and parent do
     if widget == parent then return true end
     widget = widget.parent
   end
   return false
+end
+
+local function collect_focus(widget, targets)
+  if widget.focusable and widget.clickable then targets[#targets + 1] = widget end
+  for _, child in ipairs(widget:get_focus_children()) do
+    collect_focus(child, targets)
+  end
+end
+
+-- Keep the disappearing subtree's place in the logical order until focus moves.
+local function focus_neighbour(widget)
+  local root = widget
+  while root.parent do root = root.parent end
+  local targets = {}
+  collect_focus(root, targets)
+  if not belongs_to(Widget.get_focused(), widget) then return end
+  local first, last
+  for idx, target in ipairs(targets) do
+    if belongs_to(target, widget) then
+      first, last = first or idx, idx
+    end
+  end
+  if not first then return end
+  for idx = last + 1, #targets do
+    if targets[idx]:set_focus() then return end
+  end
+  for idx = first - 1, 1, -1 do
+    if targets[idx]:set_focus() then return end
+  end
+  root:swap_active_child()
+  core.set_active_view(root)
 end
 
 local function clear_press(widget)
@@ -171,7 +209,13 @@ local function cancel_mouse_gesture(widget)
   if belongs_to(root.child_active, widget)
     or root == widget and root.input_text and root.active
   then
-    root:swap_active_child()
+    local active = Widget.get_focused()
+    if belongs_to(active, widget) then
+      root:swap_active_child()
+    else
+      if root.child_active then root.child_active:deactivate() end
+      root.child_active, root.child_focus_view, root.prev_view = nil, nil, nil
+    end
   end
 end
 
@@ -196,6 +240,7 @@ function Widget:new(parent, floating)
     self.defer_draw = true
   end
   self.childs = {}
+  self.focus_childs = {}
   self.child_active = nil
   self.hovered_child = nil
   self.zindex = nil
@@ -209,6 +254,7 @@ function Widget:new(parent, floating)
   self.render_background = true
   self.visible = parent and true or false
   self.has_focus = false
+  self.focusable = false
   self.clickable = true
   self.draggable = false
   self.dragged = false
@@ -251,6 +297,7 @@ function Widget:add_child(child)
     self.next_zindex = self.next_zindex + 1
   end
 
+  table.insert(self.focus_childs, child)
   table.insert(self.childs, child)
   table.sort(self.childs, function(t1, t2) return t1.zindex > t2.zindex end)
 end
@@ -263,6 +310,9 @@ function Widget:remove_child(child)
       child:hide()
       child:destroy_childs()
       table.remove(self.childs, position)
+      for idx, item in ipairs(self.focus_childs) do
+        if item == child then table.remove(self.focus_childs, idx); break end
+      end
       break
     end
   end
@@ -326,6 +376,9 @@ end
 
 ---Hide the widget.
 function Widget:hide()
+  if self.parent and belongs_to(Widget.get_focused(), self) then
+    focus_neighbour(self)
+  end
   cancel_mouse_gesture(self)
   if self.floating then self:hide_floating() end
   self.visible = false
@@ -532,7 +585,8 @@ function Widget:draw_border(x, y, w, h)
 
   -- Keep all strokes inside the outer bounds, without blending corners twice.
   local border = self.border.width
-  local color = self.border.color or style.text
+  local color = self.has_focus and self.focusable and keyboard_navigation and style.caret
+    or self.border.color or style.text
   renderer.draw_rect(x, y, w, border, color)
   renderer.draw_rect(x, y + h - border, w, border, color)
   renderer.draw_rect(x, y + border, border, h - border * 2, color)
@@ -768,10 +822,125 @@ function Widget:mouse_on_top(x, y)
     y <= self.position.y - self.border.width + self:get_height()
 end
 
----Mark a widget as having focus.
----TODO: Implement set focus system by pressing a key like tab?
+---Return the actual keyboard target, including a TextBox's embedded editor.
+---Remembered child_active fields do not imply keyboard focus.
+---@return widget? focused
+function Widget.get_focused()
+  local view = core.active_view
+  local widget = view and (view.subparent or view)
+  -- Non-text controls keep their containing view active for its commands.
+  -- A remembered input only has focus when its embedded editor is active.
+  if widget and widget:extends(Widget) and widget == view then
+    local child = widget.child_active
+    if child and not child.input_text then widget = child end
+  end
+  if not widget or not widget:extends(Widget) or not widget.visible
+    or not widget.clickable or not core.root_view:can_focus_view(view) then return end
+  local root = widget
+  while root.parent do root = root.parent end
+  if root.visible and not root.floating_closing then return widget end
+end
+
+---Whether this control should display a keyboard focus cue.
+---Mouse input hides the cue without removing keyboard focus.
+---@return boolean visible
+function Widget:is_focus_visible()
+  return self.has_focus and self.focusable and keyboard_navigation
+end
+
+local function set_keyboard_navigation(enabled)
+  if keyboard_navigation == enabled then return end
+  keyboard_navigation = enabled
+  if Widget.get_focused() then core.redraw = true end
+end
+
+---Return eligible children in logical order. Override for tabs or virtual rows.
+---Containers may return offscreen children; exclude collapsed/filtered children.
+---@return widget[] children
+function Widget:get_focus_children()
+  local children = {}
+  for _, child in ipairs(self.focus_childs) do
+    if child.visible and child.clickable then children[#children + 1] = child end
+  end
+  return children
+end
+
+---Reveal a descendant through scrollable ancestors without changing its layout.
+---@param child widget Descendant to reveal
+function Widget:reveal_child(child)
+  if not self.scrollable then return end
+  local x, y = child.position.x - child.border.width, child.position.y - child.border.width
+  local sx, sy = self.scroll.x, self.scroll.y
+  local dx = math.min(0, x - self.position.x)
+    + math.max(0, x + child:get_width() - self.position.x - self.size.x)
+  local dy = math.min(0, y - self.position.y)
+    + math.max(0, y + child:get_height() - self.position.y - self.size.y)
+  self.scroll.to.x = common.clamp(sx + dx, 0, math.max(0, self:get_h_scrollable_size() - self.size.x))
+  self.scroll.to.y = common.clamp(sy + dy, 0, math.max(0, self:get_scrollable_size() - self.size.y))
+  self.scroll.x, self.scroll.y = self.scroll.to.x, self.scroll.to.y
+  self:update_position()
+end
+
+---Give this control keyboard focus and reveal it in its enclosing form.
+---@param has_focus? boolean Defaults to true; false returns focus to the form
+---@return boolean focused
 function Widget:set_focus(has_focus)
-  self.set_focus = has_focus
+  if has_focus == false then
+    if Widget.get_focused() == self then self:swap_active_child() end
+    return false
+  end
+  if not self.focusable or not self.clickable then return false end
+  local ancestors, parent = {}, self.parent
+  while parent do
+    table.insert(ancestors, 1, parent)
+    parent = parent.parent
+  end
+  local root = ancestors[1] or self
+  if not root.visible or not core.root_view:can_focus_view(self.input_text and self.textview or root) then return false end
+  -- Reveal virtual rows before focusing or inspecting their screen positions.
+  for _, ancestor in ipairs(ancestors) do ancestor:reveal_child(self) end
+  for idx = #ancestors, 1, -1 do ancestors[idx]:reveal_child(self) end
+  if not self:is_visible() then return false end
+  local previous = Widget.get_focused()
+  if self.parent then
+    self:swap_active_child(self, self.input_text and self.textview or root)
+  else
+    core.set_active_view(self.textview or self)
+    self:activate()
+  end
+  if previous and previous ~= self then previous.has_focus = false end
+  self.has_focus = Widget.get_focused() == self
+  core.redraw = true
+  return self.has_focus
+end
+
+---Move focus within the top-level form, wrapping at either end.
+---@param reverse? boolean Move backwards
+function Widget:focus_next(reverse)
+  local root = self
+  while root.parent do root = root.parent end
+  local targets = {}
+  collect_focus(root, targets)
+  if #targets == 0 then
+    core.set_active_view(root)
+    return
+  end
+  local focused, index = Widget.get_focused(), reverse and 1 or 0
+  for idx, target in ipairs(targets) do
+    if target == focused then index = idx; break end
+  end
+  targets[(index - 1 + (reverse and -1 or 1)) % #targets + 1]:set_focus()
+end
+
+---Draw a focus cue without changing control bounds or hover/transition colors.
+function Widget:draw_focus()
+  if not self.has_focus or not self:is_focus_visible() then return end
+  local x, y, w, h = self.position.x, self.position.y, self.size.x, self.size.y
+  local stroke = math.max(1, SCALE)
+  renderer.draw_rect(x, y, w, stroke, style.caret)
+  renderer.draw_rect(x, y + h - stroke, w, stroke, style.caret)
+  renderer.draw_rect(x, y + stroke, stroke, h - stroke * 2, style.caret)
+  renderer.draw_rect(x + w - stroke, y + stroke, stroke, h - stroke * 2, style.caret)
 end
 
 ---Text displayed when the widget is hovered.
@@ -816,14 +985,20 @@ end
 ---activate/deactivate events of the child. This is especially
 ---used to send text input events to widgets with input_text support.
 ---@param child? widget If nil deactivates current child
-function Widget:swap_active_child(child)
+---@param focus_view? core.view View representing the child; defaults to its editor or itself
+function Widget:swap_active_child(child, focus_view)
   if self.parent then
-    self.parent:swap_active_child(child)
+    self.parent:swap_active_child(child, focus_view)
     return
   end
 
-  if child and child == self.child_active then return end
+  local target = child and (focus_view or child.textview or child)
+  if child and child == self.child_active and core.active_view == target then
+    self.child_focus_view = target
+    return
+  end
 
+  if child and not core.root_view:can_focus_view(target) then return end
   local active_child = self.child_active
 
   if self.child_active then
@@ -832,13 +1007,13 @@ function Widget:swap_active_child(child)
     self:deactivate()
   end
 
-  self.child_active = child
+  self.child_active, self.child_focus_view = child, target
 
   if child then
     if not self.prev_view then
       self.prev_view = core.active_view
     end
-    core.set_active_view(child.input_text and child.textview or child)
+    core.set_active_view(target)
     self.child_active:activate()
   elseif self.prev_view then
     -- return focus to previous view
@@ -1013,7 +1188,11 @@ function Widget:on_mouse_pressed(button, x, y, clicks)
   if not self:mouse_on_top(x, y) then return false end
   self.mouse_press = { button = button }
   self.mouse_is_pressed = true
-  if not self.input_text then self:swap_active_child() end
+  if self.focusable then
+    self:set_focus()
+  elseif not self.input_text then
+    self:swap_active_child()
+  end
 
   if self.draggable and not self.child_active then
     self.position.dx = x - self.position.x
@@ -1442,6 +1621,21 @@ function Widget:update()
 
   if not self:is_visible() then return false end
 
+  -- Synchronize focus once per form, including culled rows, rather than once
+  -- per control. child_active continues to remember the last input separately.
+  if not self.parent then
+    local focused = Widget.get_focused()
+    local root = focused
+    while root and root.parent do root = root.parent end
+    if root ~= self then focused = nil end
+    if self.focused_widget ~= focused then
+      if self.focused_widget then self.focused_widget.has_focus = false end
+      if focused then focused.has_focus = true end
+      self.focused_widget = focused
+      core.redraw = true
+    end
+  end
+
   Widget.super.update(self)
 
   -- Descendants refresh their positions before their own update below.
@@ -1521,6 +1715,7 @@ function Widget:draw_scrollbar()
   if self.scrollable then
     Widget.super.draw_scrollbar(self)
   end
+  if self.has_focus and self.focusable and self.border.width <= 0 then self:draw_focus() end
 end
 
 ---If visible draw the widget and returns true.
@@ -1577,6 +1772,7 @@ function Widget:destroy_childs()
     self.childs[1]:destroy_childs()
     table.remove(self.childs, 1)
   end
+  self.focus_childs = {}
 end
 
 ---Hide the widget, release its floating placement, and recursively destroy its children.
@@ -1613,11 +1809,11 @@ end
 ---@return boolean inside Whether the point lies over the widget
 function Widget:hit_test(x, y) return self:mouse_on_top(x, y) end
 
----Focus the active child or its TextView, falling back to this widget's input or itself.
+---Return the view representing the remembered child, or this widget.
 ---@return core.view target View that should receive keyboard focus
 function Widget:get_focus_target()
   local child = self.child_active
-  if child then return child.textview or child end
+  if child then return self.child_focus_view or child.textview or child end
   return self.input_text and self.textview or self
 end
 
@@ -1625,11 +1821,65 @@ end
 ---@param visible boolean Whether the floating widget remains shown
 function Widget:on_floating_visibility_changed(visible)
   self.visible = visible
+  -- Core can restore a docked form as a whole. Resume its remembered control.
+  local view = core.active_view
+  if not visible and view and view:extends(Widget) and view.child_active then
+    local target = view:get_focus_target()
+    if view.child_active:is_visible() then core.set_active_view(target) end
+  end
 end
 
 ---Dismiss through the widget's normal hide lifecycle and subclass hooks.
 ---@param reason "escape"|"outside"|"focuslost" Event requesting dismissal
 function Widget:on_floating_dismiss(reason) self:hide() end
+
+
+command.add(function()
+  local widget = Widget.get_focused()
+  return widget ~= nil, widget
+end, {
+  ["widget:focus-next"] = function(widget) widget:focus_next() end,
+  ["widget:focus-prev"] = function(widget) widget:focus_next(true) end
+})
+
+keymap.add {
+  ["tab"] = "widget:focus-next",
+  ["shift+tab"] = "widget:focus-prev"
+}
+
+-- Track input source once for the toolkit, including pointer input outside a
+-- widget. Leave event dispatch and each control's command bindings unchanged.
+local navigation_keys = {
+  tab = true, left = true, right = true, up = true, down = true,
+  home = true, ["end"] = true, pageup = true, pagedown = true,
+  ["return"] = true, ["keypad enter"] = true, space = true
+}
+local modkey_map = require("core.modkeys-" .. (PLATFORM == "Mac OS X" and "macos" or "generic")).map
+local on_event = core.on_event
+function core.on_event(event, ...)
+  if event == "keypressed" then
+    local key = ...
+    local previous = Widget.get_focused()
+    if previous and (
+      navigation_keys[key] and not (key == "space" and previous.input_text)
+      or not previous.input_text and not modkey_map[key]
+    ) then
+      set_keyboard_navigation(true)
+    end
+    local handled = on_event(event, ...)
+    -- Includes custom focus bindings and dialogs opened from the keyboard.
+    local focused = Widget.get_focused()
+    if focused and focused ~= previous then set_keyboard_navigation(true) end
+    return handled
+  elseif event == "mousemoved" then
+    local _, _, dx, dy = ...
+    if (dx or 0) ~= 0 or (dy or 0) ~= 0 then set_keyboard_navigation(false) end
+  elseif event == "mousepressed" or event == "mousereleased"
+    or event == "mousewheel" or event == "filedropped" or event == "focuslost" then
+    set_keyboard_navigation(false)
+  end
+  return on_event(event, ...)
+end
 
 
 return Widget

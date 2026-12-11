@@ -75,6 +75,53 @@ keeps keyboard focus, and calls the usual `on_change` callback. Clearing can
 be undone separately from typing. The option is disabled by default and can
 be combined with `{ password = true, clearable = true }`.
 
+## Keyboard navigation
+
+Interactive controls participate in keyboard navigation automatically. Tab and
+Shift+Tab move through the current form or dialog, wrapping at the ends.
+Hidden controls and collapsed or filtered contents are skipped. Offscreen
+WidgetList controls scroll into view when focused. Focus is independent of
+hover and remains within an open dialog. Focus cues appear during keyboard
+navigation and disappear on mouse clicks, scrolling, or pointer movement.
+Custom controls can use `is_focus_visible()` to apply the same rule.
+
+| Control | Keys |
+| --- | --- |
+| Button | Enter or Space activates |
+| CheckBox, Toggle, ToggleButton | Space toggles |
+| TextBox | Normal editing; Tab moves to the next control |
+| NumberBox | Up/Down changes the value by its configured step |
+| FilePicker | Enter/Space browses; editable mode has path and browse-button stops |
+| ListBox, TreeList, SearchReplaceList | Up/Down, Home/End, PageUp/PageDown navigate; Enter activates |
+| TreeList, SearchReplaceList | Left/Right collapses/expands; Space toggles result checkboxes |
+| SelectBox | Up/Down changes the value; Enter/Space opens the list |
+| Open SelectBox list | Arrows browse; Enter confirms; Escape cancels; Tab confirms and moves on |
+| NoteBook tab | Left/Right switches panes; Tab enters the active pane |
+| FoldingBook header | Left/Right collapses/expands; Enter/Space toggles |
+| ColorPicker bars | Up/Down selects HSV/alpha; Left/Right changes it by one percentage point |
+| ItemsList, FontsList | Enter on the list opens the selected item's edit dialog |
+| KeybindDialog | Enter starts recording the selected shortcut; one complete shortcut ends recording |
+
+Commands use the `widget:` namespace. Focus commands are `widget:focus-next`
+and `widget:focus-prev`; individual modules register their own actions, such
+as `widget:button-press`, `widget:checkbox-toggle`, and `widget:list-select`.
+They use the editor's ordinary command predicates and keymap priorities, so
+forms can retain their own shortcuts or rebind these actions normally.
+
+`Widget.get_focused()` returns the actual focused control (including the
+TextBox owning an embedded editor). Normal mouse and Tab focus on non-text
+controls keeps the containing view active, preserving its commands and context
+menus. Call `control:set_focus()` to focus and
+reveal it. Set `control.focusable = false` to omit a control from Tab traversal;
+base containers and decorations are already omitted. Containers can override
+`get_focus_children()` to return their eligible children in logical order.
+The default order follows insertion, independently of drawing z-order.
+Override `ListBox:on_row_activate(idx, data)` for the action shared by Enter
+and double-click. Single clicks select a row and call `on_row_click`; keep that
+callback empty for lists that should act only on activation. By default,
+`on_row_activate` calls `on_row_click`, preserving single-click lists. Call
+`activate_selected()` to trigger the same activation programmatically.
+
 ## Showcase Videos
 
 Floating non blocking message boxes:

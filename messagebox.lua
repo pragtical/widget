@@ -52,6 +52,7 @@ MessageBox.BUTTONS_YES_NO_CANCEL = 4
 function MessageBox:new(parent, title, message, icon, icon_color)
   MessageBox.super.new(self, parent)
   self.type_name = "widget.messagebox"
+  if not parent then self:set_floating(true, { focus = "show" }) end
   self.draggable = true
   self.scrollable = false
   self.title = Label(self, "")
@@ -180,6 +181,7 @@ function MessageBox:show()
   MessageBox.super.show(self)
   self:update_size_position()
   self:centered()
+  if self.floating_options and self.floating_options.focus == "show" then self:focus_next() end
 end
 
 ---Called when the user clicks one of the buttons in the message box.

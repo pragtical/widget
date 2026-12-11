@@ -4,6 +4,7 @@
 -- @license MIT
 --
 
+local core = require "core"
 local keymap = require "core.keymap"
 local style = require "core.style"
 local Button = require "widget.button"
@@ -19,7 +20,7 @@ local current_dialog = nil
 ---@class widget.keybinddialog : widget.dialog
 ---@overload fun():widget.keybinddialog
 ---@field super widget.dialog
----@field selected integer
+---@field selected? integer Row currently recording a shortcut
 ---@field shortcuts widget.listbox
 ---@field add widget.button
 ---@field remove widget.button
@@ -123,7 +124,7 @@ function KeybindDialog:set_bindings(bindings)
   end
   if #bindings > 0 then
     self.shortcuts:set_selected(1)
-    self.selected = 1
+    self.selected = nil
   end
   self.shortcuts:set_visible_rows()
 end
@@ -147,6 +148,16 @@ end
 function KeybindDialog:hide()
   current_dialog = nil
   KeybindDialog.super.hide(self)
+end
+
+---Stop shortcut capture if an owner hides the dialog directly.
+---@param visible boolean
+function KeybindDialog:on_floating_visibility_changed(visible)
+  KeybindDialog.super.on_floating_visibility_changed(self, visible)
+  if not visible then
+    self.selected = nil
+    if current_dialog == self then current_dialog = nil end
+  end
 end
 
 ---Called when the user clicks on save
@@ -240,7 +251,7 @@ end
 
 local keymap_on_key_pressed = keymap.on_key_pressed
 function keymap.on_key_pressed(k, ...)
-  if current_dialog and current_dialog.selected then
+  if current_dialog and current_dialog.selected and current_dialog:owns_view(core.active_view) then
     local mk = modkey_map[k]
     if mk then
       keymap.modkeys[mk] = true
@@ -251,6 +262,7 @@ function keymap.on_key_pressed(k, ...)
       current_dialog.shortcuts:set_row(current_dialog.selected, {key_to_stroke("")})
     else
       current_dialog.shortcuts:set_row(current_dialog.selected, {key_to_stroke(k)})
+      current_dialog.selected = nil
     end
     return true
   else

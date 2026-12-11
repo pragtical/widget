@@ -9,6 +9,8 @@ local common = require "core.common"
 local style = require "core.style"
 local syntax = require "core.syntax"
 local tokeninzer = require "core.tokenizer"
+local command = require "core.command"
+local keymap = require "core.keymap"
 local Widget = require "widget"
 
 ---@class widget.searchreplacelist.lineposition
@@ -64,6 +66,7 @@ function SearchReplaceList:new(parent, replacement, search_regex, case_sensitive
   SearchReplaceList.super.new(self, parent)
 
   self.type_name = "widget.searchreplacelist"
+  self.focusable = true
 
   self.replacement = replacement
   self.selected = 0
@@ -688,5 +691,48 @@ function SearchReplaceList:draw()
   return true
 end
 
+
+---Move to a result row without opening it.
+---@param amount integer Relative result count
+function SearchReplaceList:move_selection(amount)
+  if #self.items == 0 then return end
+  local selected = self.selected
+  if selected == 0 and amount < 0 then selected = #self.items + 1 end
+  self.selected = common.clamp(selected + amount, 1, #self.items)
+  self:scroll_to_selected()
+  core.redraw = true
+end
+
+command.add(function()
+  local list = Widget.get_focused()
+  return list and list:extends(SearchReplaceList), list
+end, {
+  ["widget:results-next"] = function(list) list:move_selection(1) end,
+  ["widget:results-previous"] = function(list) list:move_selection(-1) end,
+  ["widget:results-first"] = function(list) list:move_selection(-math.huge) end,
+  ["widget:results-last"] = function(list) list:move_selection(math.huge) end,
+  ["widget:results-page-up"] = function(list)
+    list:move_selection(-math.max(1, math.floor(list.size.y / list:get_line_height())))
+  end,
+  ["widget:results-page-down"] = function(list)
+    list:move_selection(math.max(1, math.floor(list.size.y / list:get_line_height())))
+  end,
+  ["widget:results-expand"] = function(list) list:expand(list.selected) end,
+  ["widget:results-collapse"] = function(list) list:contract(list.selected) end,
+  ["widget:results-check"] = function(list) list:toggle_check(list.selected) end,
+  ["widget:results-open"] = function(list)
+    local item = list:get_selected()
+    if item then list:on_item_click(item, 1) end
+  end
+})
+
+keymap.add {
+  ["up"] = "widget:results-previous", ["down"] = "widget:results-next",
+  ["home"] = "widget:results-first", ["end"] = "widget:results-last",
+  ["pageup"] = "widget:results-page-up", ["pagedown"] = "widget:results-page-down",
+  ["right"] = "widget:results-expand", ["left"] = "widget:results-collapse",
+  ["space"] = "widget:results-check",
+  ["return"] = "widget:results-open", ["keypad enter"] = "widget:results-open"
+}
 
 return SearchReplaceList

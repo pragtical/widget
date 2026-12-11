@@ -23,6 +23,7 @@ function Dialog:new(title)
   Dialog.super.new(self)
 
   self.type_name = "widget.dialog"
+  self:set_floating(true, { focus = "show", dismiss_on_escape = true })
 
   self.draggable = true
   self.scrollable = false
@@ -69,6 +70,7 @@ function Dialog:show()
   Dialog.super.show(self)
   self:update_size_position()
   self:centered()
+  if self.floating_options.focus == "show" then self:focus_next() end
 end
 
 ---Called when the user clicks the close button of the dialog.
@@ -161,6 +163,20 @@ function Dialog:draw_background(color)
     self.size.x, math.min(self.size.y, self.title:get_height() + style.padding.y),
     style.selection
   )
+end
+
+
+---Visit content before the titlebar close button.
+---@return widget[] children
+function Dialog:get_focus_children()
+  return { self.panel, self.close }
+end
+
+
+---Run normal close hooks when Escape dismisses a dialog.
+---@param reason "escape"|"outside"|"focuslost"
+function Dialog:on_floating_dismiss(reason)
+  self:on_close()
 end
 
 

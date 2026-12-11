@@ -8,6 +8,8 @@
 local core = require "core"
 local style = require "core.style"
 local common = require "core.common"
+local command = require "core.command"
+local keymap = require "core.keymap"
 local Widget = require "widget"
 local TextBox = require "widget.textbox"
 
@@ -42,6 +44,7 @@ local COLOR_WHITE = {255, 255, 255, 255}
 
 ---@class widget.colorpicker : widget
 ---@overload fun(parent:widget?, color?:renderer.color|string):widget.colorpicker
+---@field private keyboard_channel integer Selected HSV/alpha bar
 ---@field hue_color renderer.color
 ---@field saturation_color renderer.color
 ---@field brightness_color renderer.color
@@ -63,6 +66,8 @@ function ColorPicker:new(parent, color)
   ColorPicker.super.new(self, parent, false)
 
   self.type_name = "widget.colorpicker"
+  self.focusable = true
+  self.keyboard_channel = 1
 
   self.hue_pos = 0
   self.saturation_pos = 100
@@ -627,6 +632,20 @@ local function update_control_values(self)
   self:on_change(color)
 end
 
+---Adjust the selected channel by a percentage point.
+---@param amount number Percentage points
+function ColorPicker:adjust_channel(amount)
+  local fields = { "hue_pos", "saturation_pos", "brightness_pos", "alpha_pos" }
+  local field = fields[self.keyboard_channel]
+  self[field] = common.clamp(self[field] + amount, 0, 100)
+  self.hue_color = self:get_hue_color()
+  self.saturation_color = self:get_saturation_color()
+  self.brightness_color = self:get_brightness_color()
+  self.alpha_color = self:get_alpha_color()
+  update_control_values(self)
+  core.redraw = true
+end
+
 function ColorPicker:on_mouse_pressed(button, x, y, clicks)
   if not ColorPicker.super.on_mouse_pressed(self, button, x, y, clicks) then
     return false
@@ -642,6 +661,7 @@ function ColorPicker:on_mouse_pressed(button, x, y, clicks)
     self.hue_pos = ((self.hue_pos - self.selector.x) / self.selector.w) * 100
     self.hue_color = self:get_hue_color()
     self.saturation_color = self:get_saturation_color()
+    self.keyboard_channel = 1
     self.hue_mouse_down = true
   elseif
     x >= self.selector.x and x <= self.selector.x + self.selector.w
@@ -655,6 +675,7 @@ function ColorPicker:on_mouse_pressed(button, x, y, clicks)
     self.saturation_pos = ((self.saturation_pos - self.selector.x) / self.selector.w) * 100
     self.saturation_color = self:get_saturation_color()
     self.brightness_color = self:get_brightness_color()
+    self.keyboard_channel = 2
     self.saturation_mouse_down = true
   elseif
     x >= self.selector.x and x <= self.selector.x + self.selector.w
@@ -667,6 +688,7 @@ function ColorPicker:on_mouse_pressed(button, x, y, clicks)
     self.brightness_pos = common.clamp(x, sx, sx + sw)
     self.brightness_pos = ((self.brightness_pos - self.selector.x) / self.selector.w) * 100
     self.brightness_color = self:get_brightness_color()
+    self.keyboard_channel = 3
     self.brightness_mouse_down = true
   elseif
     x >= self.selector.x and x <= self.selector.x + self.selector.w
@@ -680,6 +702,7 @@ function ColorPicker:on_mouse_pressed(button, x, y, clicks)
     self.alpha_pos = ((self.alpha_pos - self.selector.x) / self.selector.w) * 100
     self.alpha_color = self:get_alpha_color()
     self.alpha = self.alpha_color[4]
+    self.keyboard_channel = 4
     self.alpha_mouse_down = true
   end
   if
@@ -820,6 +843,12 @@ function ColorPicker:draw()
     self.selector.h
   )
 
+  if self.has_focus and self:is_focus_visible() then
+    local by = self.selector.y + (self.keyboard_channel - 1) * (style.padding.y + self.selector.h)
+    renderer.draw_rect(self.selector.x, by - SCALE, self.selector.w, SCALE, style.caret)
+    renderer.draw_rect(self.selector.x, by + self.selector.h, self.selector.w, SCALE, style.caret)
+  end
+
   local c = self:get_color()
 
   renderer.draw_rect(
@@ -834,5 +863,26 @@ function ColorPicker:draw()
   return true
 end
 
+
+command.add(function()
+  local picker = Widget.get_focused()
+  return picker and picker:extends(ColorPicker), picker
+end, {
+  ["widget:color-increase"] = function(picker) picker:adjust_channel(1) end,
+  ["widget:color-decrease"] = function(picker) picker:adjust_channel(-1) end,
+  ["widget:color-next-channel"] = function(picker)
+    picker.keyboard_channel = picker.keyboard_channel % 4 + 1
+    core.redraw = true
+  end,
+  ["widget:color-prev-channel"] = function(picker)
+    picker.keyboard_channel = (picker.keyboard_channel - 2) % 4 + 1
+    core.redraw = true
+  end
+})
+
+keymap.add {
+  ["right"] = "widget:color-increase", ["left"] = "widget:color-decrease",
+  ["down"] = "widget:color-next-channel", ["up"] = "widget:color-prev-channel"
+}
 
 return ColorPicker

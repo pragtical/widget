@@ -6,6 +6,8 @@
 
 local core = require "core"
 local style = require "core.style"
+local command = require "core.command"
+local keymap = require "core.keymap"
 local Widget = require "widget"
 local Button = require "widget.button"
 
@@ -35,7 +37,7 @@ end
 
 ---@param pane widget.foldingbook.pane
 function FoldingBook:on_tab_click(pane)
-  pane.expanded = not pane.expanded
+  self:toggle_pane(pane.name)
 end
 
 ---Adds a new pane to the foldingbook and returns a container widget where
@@ -112,6 +114,11 @@ end
 function FoldingBook:toggle_pane(name, visible)
   local pane = self:get_pane(name)
   if pane then
+    local focused = Widget.get_focused()
+    local collapsing = visible == false or visible == nil and pane.expanded
+    if collapsing and focused and pane.container:owns_view(focused) then
+      pane.tab:set_focus()
+    end
     if type(visible) == "boolean" then
       pane.expanded = visible
     else
@@ -241,5 +248,37 @@ function FoldingBook:draw_scrollbar()
   FoldingBook.super.draw_scrollbar(self)
 end
 
+
+---Visit headers followed by the contents of expanded panes.
+---@return widget[] children
+function FoldingBook:get_focus_children()
+  local children = {}
+  for _, pane in ipairs(self.panes) do
+    if pane.tab.visible then
+      children[#children + 1] = pane.tab
+      if pane.expanded then children[#children + 1] = pane.container end
+    end
+  end
+  return children
+end
+
+command.add(function()
+  local tab = Widget.get_focused()
+  local book = tab and tab.parent
+  if book and book:extends(FoldingBook) then
+    for _, pane in ipairs(book.panes) do
+      if pane.tab == tab then return true, book, pane end
+    end
+  end
+  return false
+end, {
+  ["widget:foldingbook-expand"] = function(book, pane) book:toggle_pane(pane.name, true) end,
+  ["widget:foldingbook-collapse"] = function(book, pane) book:toggle_pane(pane.name, false) end
+})
+
+keymap.add {
+  ["right"] = "widget:foldingbook-expand",
+  ["left"] = "widget:foldingbook-collapse"
+}
 
 return FoldingBook

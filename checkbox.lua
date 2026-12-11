@@ -4,6 +4,8 @@
 -- @license MIT
 --
 
+local command = require "core.command"
+local keymap = require "core.keymap"
 local style = require "core.style"
 local common = require "core.common"
 local Widget = require "widget"
@@ -19,6 +21,7 @@ local CheckBox = Widget:extend()
 function CheckBox:new(parent, label)
   CheckBox.super.new(self, parent)
   self.type_name = "widget.checkbox"
+  self.focusable = true
   self.checked = false
   self:set_label(label or "")
   self.animating = false
@@ -150,8 +153,20 @@ function CheckBox:draw()
     )
   end
 
+  self:draw_focus()
   return true
 end
 
+
+command.add(function()
+  local widget = Widget.get_focused()
+  return widget and widget:extends(CheckBox), widget
+end, {
+  ["widget:checkbox-toggle"] = function(self) self:on_click() end
+})
+
+keymap.add {
+  ["space"] = "widget:checkbox-toggle"
+}
 
 return CheckBox

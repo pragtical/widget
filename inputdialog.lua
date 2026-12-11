@@ -4,6 +4,9 @@
 -- @license MIT
 --
 
+local command = require "core.command"
+local keymap = require "core.keymap"
+local Widget = require "widget"
 local style = require "core.style"
 local Button = require "widget.button"
 local Dialog = require "widget.dialog"
@@ -81,6 +84,20 @@ function InputDialog:update_size_position()
     style.padding.y / 2
   )
 end
+
+
+command.add(function()
+  local text = Widget.get_focused()
+  local dialog = text and text.parent and text.parent.parent
+  return dialog and dialog:extends(InputDialog) and text == dialog.text, dialog
+end, {
+  ["widget:inputdialog-submit"] = function(dialog) dialog.save:on_click() end
+})
+
+keymap.add {
+  ["return"] = "widget:inputdialog-submit",
+  ["keypad enter"] = "widget:inputdialog-submit"
+}
 
 
 return InputDialog

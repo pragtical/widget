@@ -5,7 +5,10 @@
 --
 
 local core = require "core"
+local common = require "core.common"
 local style = require "core.style"
+local command = require "core.command"
+local keymap = require "core.keymap"
 local Widget = require "widget"
 local MessageBox = require "widget.messagebox"
 
@@ -32,6 +35,8 @@ local MessageBox = require "widget.messagebox"
 ---@field private positions widget.listbox.colpos[]
 ---@field private mouse widget.position
 ---@field private selected_row integer
+---@field private pressed_clicks? integer
+---@field private selectbox? widget.selectbox Owning dropdown, when used as a popup
 ---@field private hovered_row integer
 ---@field private largest_row integer
 ---@field private expand boolean
@@ -55,6 +60,7 @@ ListBox.NEWLINE = 2
 function ListBox:new(parent)
   ListBox.super.new(self, parent)
   self.type_name = "widget.listbox"
+  self.focusable = true
   self.scrollable = true
   self.rows = {}
   self.row_data = {}
@@ -853,6 +859,7 @@ end
 
 function ListBox:on_mouse_pressed(button, x, y, clicks)
   local processed = ListBox.super.on_mouse_pressed(self, button, x, y, clicks)
+  self.pressed_clicks = processed and clicks or nil
   if button == "right" then
     self:set_selected(self:get_row_at_position(x, y))
   end
@@ -860,11 +867,17 @@ function ListBox:on_mouse_pressed(button, x, y, clicks)
 end
 
 function ListBox:on_click(button, x, y)
+  local clicks = self.pressed_clicks or 1
+  self.pressed_clicks = nil
   if button == "left" then
     local idx = self:get_row_at_position(x, y)
     if idx then
       self:set_selected(idx)
-      self:on_row_click(idx, self.row_data[idx])
+      if clicks > 1 then
+        self:activate_selected()
+      else
+        self:on_row_click(idx, self.row_data[idx])
+      end
     end
   end
 end
@@ -873,6 +886,13 @@ end
 ---@param idx integer
 ---@param data any Data associated with the row
 function ListBox:on_row_click(idx, data) end
+
+---Activated by Enter or a double-click; defaults to the single-click action.
+---@param idx integer
+---@param data any Data associated with the row
+function ListBox:on_row_activate(idx, data)
+  self:on_row_click(idx, data)
+end
 
 function ListBox:on_scale_change(new_scale, prev_scale)
   ListBox.super.on_scale_change(self, new_scale, prev_scale)
@@ -953,5 +973,50 @@ function ListBox:draw()
   return true
 end
 
+
+---Move the selected row and bring it into view without activating it.
+---@param amount integer Relative row count
+function ListBox:move_selection(amount)
+  if #self.rows == 0 then return end
+  local idx = common.clamp((self:get_selected() or (amount > 0 and 0 or #self.rows + 1)) + amount, 1, #self.rows)
+  self:set_selected(idx)
+  local row = self.rows[idx]
+  local header = #self.columns > 0 and self:get_font():get_height() + style.padding.y or 0
+  self.scroll.to.y = common.clamp(self.scroll.y,
+    math.max(0, row.y + row.h - self.size.y), math.max(0, row.y - header))
+  self.scroll.y = self.scroll.to.y
+  self:set_visible_rows()
+  core.redraw = true
+end
+
+---Activate the selected row through on_row_activate().
+function ListBox:activate_selected()
+  local idx = self:get_selected()
+  if idx then self:on_row_activate(idx, self.row_data[idx]) end
+end
+
+command.add(function()
+  local list = Widget.get_focused()
+  return list and list:extends(ListBox), list
+end, {
+  ["widget:list-next"] = function(list) list:move_selection(1) end,
+  ["widget:list-previous"] = function(list) list:move_selection(-1) end,
+  ["widget:list-first"] = function(list) list:move_selection(-#list.rows) end,
+  ["widget:list-last"] = function(list) list:move_selection(#list.rows) end,
+  ["widget:list-page-up"] = function(list)
+    list:move_selection(-math.max(1, math.floor(list.size.y / (list:get_font():get_height() + style.padding.y))))
+  end,
+  ["widget:list-page-down"] = function(list)
+    list:move_selection(math.max(1, math.floor(list.size.y / (list:get_font():get_height() + style.padding.y))))
+  end,
+  ["widget:list-select"] = function(list) list:activate_selected() end
+})
+
+keymap.add {
+  ["down"] = "widget:list-next", ["up"] = "widget:list-previous",
+  ["home"] = "widget:list-first", ["end"] = "widget:list-last",
+  ["pageup"] = "widget:list-page-up", ["pagedown"] = "widget:list-page-down",
+  ["return"] = "widget:list-select", ["keypad enter"] = "widget:list-select"
+}
 
 return ListBox

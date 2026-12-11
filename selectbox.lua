@@ -7,6 +7,8 @@
 local core = require "core"
 local common = require "core.common"
 local style = require "core.style"
+local command = require "core.command"
+local keymap = require "core.keymap"
 local Widget = require "widget"
 local ListBox = require "widget.listbox"
 
@@ -25,9 +27,11 @@ local SelectBox = Widget:extend()
 function SelectBox:new(parent, label)
   SelectBox.super.new(self, parent)
   self.type_name = "widget.selectbox"
+  self.focusable = true
   self.list_container = Widget()
   self.list_container.name = self:get_name()
   self.list = ListBox(self.list_container)
+  self.list.selectbox = self
   self.list.border.width = 0
   self.list:enable_expand(true)
   self.selected = 0
@@ -42,6 +46,7 @@ function SelectBox:new(parent, label)
       self:on_change(self.selected)
     end
     self.list_container:hide_animated(true)
+    self:set_focus()
   end
 
   -- RootView dismisses the list when the mouse is released outside it.
@@ -218,7 +223,10 @@ function SelectBox:on_click(button, x, y)
       end
     })
     if not was_visible and self.list_container.visible then
+      self.list:set_selected(self.selected + 1)
       self.list_container:update()
+      self.list:move_selection(0)
+      self.list:set_focus()
     end
   end
 end
@@ -294,5 +302,42 @@ function SelectBox:draw()
   return true
 end
 
+
+command.add(function()
+  local box = Widget.get_focused()
+  return box and box:extends(SelectBox), box
+end, {
+  ["widget:selectbox-open"] = function(box) box:on_click("left") end,
+  ["widget:selectbox-next"] = function(box)
+    box:set_selected(math.min(#box.list.rows - 1, box.selected + 1))
+  end,
+  ["widget:selectbox-prev"] = function(box)
+    box:set_selected(math.max(1, box.selected - 1))
+  end
+})
+
+command.add(function()
+  local list = Widget.get_focused()
+  return list and list.selectbox ~= nil, list
+end, {
+  ["widget:selectbox-accept-next"] = function(list)
+    local owner = list.selectbox
+    list:activate_selected()
+    owner:focus_next()
+  end,
+  ["widget:selectbox-accept-prev"] = function(list)
+    local owner = list.selectbox
+    list:activate_selected()
+    owner:focus_next(true)
+  end
+})
+
+keymap.add {
+  ["return"] = "widget:selectbox-open", ["keypad enter"] = "widget:selectbox-open",
+  ["space"] = "widget:selectbox-open",
+  ["down"] = "widget:selectbox-next", ["up"] = "widget:selectbox-prev",
+  ["tab"] = "widget:selectbox-accept-next",
+  ["shift+tab"] = "widget:selectbox-accept-prev"
+}
 
 return SelectBox
