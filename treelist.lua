@@ -610,6 +610,7 @@ function TreeList:draw()
 
   local position, ox = self.position, self:get_content_offset()
   local _y, _h, sw = position.y, self.size.y, 0
+  core.push_clip_rect(position.x, position.y, self.size.x, self.size.y)
   for item, x,y,w,h in self:each_item() do
     if y + h >= _y and y < _y + _h then
       w = self:draw_item(
@@ -621,6 +622,7 @@ function TreeList:draw()
       sw = math.max(w, sw)
     end
   end
+  core.pop_clip_rect()
   self.scroll_width = sw
 
   self:draw_scrollbar()
